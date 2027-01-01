@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Access key</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f9f9;color:#13212b;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+form{width:min(400px,calc(100vw - 40px))}
+label{display:block;font-weight:600;margin-bottom:8px}
+.row{display:flex;gap:10px}
+#k{flex:1;min-width:0;font:inherit;padding:10px 12px;border:1px solid #8b9aa3;background:#fff;color:inherit}
+button{font:inherit;font-weight:600;padding:10px 18px;border:0;background:#b0173f;color:#fff;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid #e07f31;outline-offset:2px}
+.keep{display:flex;gap:8px;align-items:center;font-weight:400;margin:14px 0 0;color:#4b5c66}
+#m{min-height:1.5em;margin:14px 0 0;color:#a13d18}
+</style>
+</head>
+<body>
+<form id="f"><label for="k">Access key</label><div class="row"><input id="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="b">Open</button></div>
+<label class="keep"><input id="r" type="checkbox"> Remember on this device</label><p id="m" role="status"></p></form>
+<script>
+(() => {
+  const L = {"rounds":600000,"salt":"oSoKcSCwxHNuYyxQJ6S8ig==","slots":["vbGG4R+1byLMz47RqS2WOQwB+XU6y5mV81zHngEAz6PqCFW4qvUw9u/+VYoK6XeIX5f7+oObRi7kKg11"],"list":"1e1bd9886098515f0df100fb.bin"}, $ = (i) => document.getElementById(i), un = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), enc = new TextEncoder(), dec = new TextDecoder(), NAME = 'page-key';
+  const store = (s) => ({ get: () => { try { return s().getItem(NAME); } catch { return null; } }, set: (v) => { try { s().setItem(NAME, v); } catch {} }, del: () => { try { s().removeItem(NAME); } catch {} } }), tab = store(() => sessionStorage), device = store(() => localStorage);
+  const say = (t) => { $('m').textContent = t; }, tidy = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, ''), open1 = (key, buf, aad) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12), additionalData: enc.encode(aad) }, key, buf.subarray(12));
+  const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', woff2: 'font/woff2', webp: 'image/webp', json: 'application/json' }, kind = (p) => TYPE[p.split('.').pop()] || 'application/octet-stream';
+  const fetch1 = window.fetch.bind(window), HOME = new URL('.', location.href).href, fetch0 = async (u, o) => { for (let i = 0; ; i++) { try { const r = await fetch1(u, o); if (r.status < 500 || i > 1) return r; } catch (e) { if (i > 1) throw e; } await new Promise((ok) => setTimeout(ok, 300 * (i + 1))); } };
+  // a page written into a hidden tab never starts its animations, so wait until the tab is seen
+  const seen = () => new Promise((ok) => { const go = () => (document.hidden ? document.addEventListener('visibilitychange', go, { once: true }) : requestAnimationFrame(() => ok())); go(); });
+  class Wrong extends Error {}
+  async function unlock(pass) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(tidy(pass)), 'PBKDF2', false, ['deriveKey']), kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: un(L.salt), iterations: L.rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    for (const s of L.slots) { try { return await crypto.subtle.importKey('raw', await open1(kek, un(s), 'slot'), 'AES-GCM', false, ['decrypt']); } catch {} }
+    throw new Wrong();
+  }
+  async function start(pass, keep) {
+    if (!window.crypto || !crypto.subtle || !window.DecompressionStream) { say('This browser cannot open the page. Use a current browser over https.'); return; }
+    $('b').disabled = true; say('Opening…');
+    try {
+      const key = await unlock(pass);
+      const get = async (file, path) => { const r = await fetch0(file); if (!r.ok) throw Error(r.status); const b = await open1(key, new Uint8Array(await r.arrayBuffer()), path); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+      const all = JSON.parse(dec.decode(await get(L.list, 'list'))), names = all.files, D = all.data, has = (p) => Object.hasOwn(names, p) || (D && Object.hasOwn(D.files, p)), dkey = D && await crypto.subtle.importKey('raw', un(D.key), 'AES-GCM', false, ['decrypt']);
+      // a large picture is one piece of a pack: ask for that piece only
+      const piece = async (p) => { const [k, at, n] = D.files[p], r = await fetch0(D.at + D.packs[k], { headers: { Range: `bytes=${at}-${at + n - 1}` } }); if (!r.ok) throw Error(r.status); let b = new Uint8Array(await r.arrayBuffer()); if (r.status !== 206) b = b.subarray(at, at + n); return new Uint8Array(await open1(dkey, b, p)); };
+      const read = (p) => (Object.hasOwn(names, p) ? get(names[p], p) : has(p) ? piece(p) : Promise.reject(Error('missing ' + p))), made = {}, url = (p) => made[p] || (made[p] = read(p).then((b) => URL.createObjectURL(new Blob([b], { type: kind(p) }))).catch((e) => { delete made[p]; throw e; }));
+      const swap = async (text, find) => { const all = [...new Set([...text.matchAll(find)].map((m) => m[1]))].filter((p) => names[p]), to = Object.fromEntries(await Promise.all(all.map(async (p) => [p, await url(p)]))); return text.replace(find, (m, p) => (to[p] ? m.replace(p, () => to[p]) : m)); };
+      const css = await swap(dec.decode(await read('style.css')), /url\(([^)]+)\)/g); made['style.css'] = Promise.resolve(URL.createObjectURL(new Blob([css], { type: 'text/css' })));
+      const late = (t) => t.replace(/src="((?:assets|thumb)\/)/g, 'data-sealed="$1'); // pictures that the script adds later
+      made['app.js'] = Promise.resolve(URL.createObjectURL(new Blob([late(dec.decode(await read('app.js')))], { type: 'text/javascript' })));
+      const html = await swap(dec.decode(await read('index.html')), /(?:src|href)="([^"]+)"/g);
+      tab.set(pass); if (keep) device.set(pass); await seen();
+      window.NN = { src: url };
+      window.fetch = (u, o) => { const s = new URL(u.url || u, HOME).href.split(/[?#]/)[0], p = s.startsWith(HOME) ? decodeURIComponent(s.slice(HOME.length)) : ''; return p && has(p) ? read(p).then((b) => new Response(b, { headers: { 'content-type': kind(p) } })) : fetch0(u, o); };
+      document.open(); document.write(html); document.close();
+      // links to the sister sites: the address stays clean, the key is added at the moment of the click
+      const keyed = (u) => { try { const x = new URL(u, HOME), p = (all.pass || {})[x.origin + x.pathname]; return p && !x.hash.startsWith('#k=') ? x.origin + x.pathname + x.search + '#k=' + p : ''; } catch { return ''; } };
+      const arm = (e) => { const a = e.target.closest && e.target.closest('a[href]'), v = a && keyed(a.href); if (!v) return; const was = a.getAttribute('href'); a.setAttribute('href', v); setTimeout(() => a.setAttribute('href', was)); };
+      if (all.pass) { for (const n of ['click', 'auxclick', 'contextmenu']) document.addEventListener(n, arm, true); if (window.navigation) navigation.addEventListener('navigate', (e) => { const v = e.cancelable && keyed(e.destination.url); if (v) { e.preventDefault(); setTimeout(() => { location.href = v; }); } }); }
+      const fill = () => { for (const e of document.querySelectorAll('[data-sealed]')) { const p = e.dataset.sealed; delete e.dataset.sealed; url(p).then((v) => { e.src = v; }, () => {}); } }; fill(); new MutationObserver(fill).observe(document, { childList: true, subtree: true });
+    } catch (e) { $('b').disabled = false; if (e instanceof Wrong) { tab.del(); device.del(); say('That key does not open this page. Check it and try again.'); $('k').select(); } else say('The page did not load. Check the connection and try again.'); }
+  }
+  $('f').addEventListener('submit', (e) => { e.preventDefault(); if (tidy($('k').value)) start($('k').value, $('r').checked); else say('Enter the access key.'); });
+  const h = new URLSearchParams(location.hash.slice(1)).get('k'); if (h) history.replaceState(null, '', location.pathname + location.search);
+  const k = h || tab.get() || device.get(); if (k) start(k, false); else $('k').focus();
+})();
+</script>
+</body>
+</html>
